@@ -1,0 +1,398 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'tibularbell@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'name', 'category', 'durationMin', 'price', 'description',
+          'imageUrl', 'active', 'dailyCapacityPerSlot', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'category', 'durationMin', 'price', 'description',
+          'imageUrl', 'active', 'dailyCapacityPerSlot', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && (data.durationMin is int || data.durationMin is float) && data.durationMin >= 5 && data.durationMin <= 480
+        && (data.price is int || data.price is float) && data.price >= 0 && data.price <= 1000000
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 300
+        && data.active is bool
+        && (data.dailyCapacityPerSlot is int || data.dailyCapacityPerSlot is float) && data.dailyCapacityPerSlot >= 1 && data.dailyCapacityPerSlot <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlotAvailability(data) {
+      return data.keys().hasAll(['serviceId', 'date', 'timeSlot', 'bookedCount', 'capacity', 'updatedAt'])
+        && data.keys().hasOnly(['serviceId', 'date', 'timeSlot', 'bookedCount', 'capacity', 'updatedAt'])
+        && isValidId(data.serviceId)
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.timeSlot is string && data.timeSlot.size() == 5 && data.timeSlot.matches('^\\d{2}:\\d{2}$')
+        && (data.bookedCount is int || data.bookedCount is float) && data.bookedCount >= 0 && data.bookedCount <= 50
+        && (data.capacity is int || data.capacity is float) && data.capacity >= 1 && data.capacity <= 50
+        && data.bookedCount <= data.capacity
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'queueCode', 'userId', 'customerId', 'customerName', 'customerPhone',
+          'customerEmail', 'lineUserId', 'serviceId', 'serviceName', 'servicePrice',
+          'durationMin', 'bookingDate', 'timeSlot', 'status', 'notes',
+          'lineNotified', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'queueCode', 'userId', 'customerId', 'customerName', 'customerPhone',
+          'customerEmail', 'lineUserId', 'serviceId', 'serviceName', 'servicePrice',
+          'durationMin', 'bookingDate', 'timeSlot', 'status', 'notes',
+          'lineNotified', 'createdAt', 'updatedAt'
+        ])
+        && data.queueCode is string && data.queueCode.size() >= 3 && data.queueCode.size() <= 24 && data.queueCode.matches('^[A-Z0-9\\-]+$')
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 24 && data.customerPhone.matches('^[0-9+\\-\\s()]{8,24}$')
+        && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160
+        && data.lineUserId is string && data.lineUserId.size() <= 100
+        && isValidId(data.serviceId)
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 120
+        && (data.servicePrice is int || data.servicePrice is float) && data.servicePrice >= 0 && data.servicePrice <= 1000000
+        && (data.durationMin is int || data.durationMin is float) && data.durationMin >= 5 && data.durationMin <= 480
+        && data.bookingDate is string && data.bookingDate.size() == 10 && data.bookingDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.timeSlot is string && data.timeSlot.size() == 5 && data.timeSlot.matches('^\\d{2}:\\d{2}$')
+        && data.status in ['pending', 'confirmed', 'in_service', 'completed', 'cancelled']
+        && data.notes is string && data.notes.size() <= 400
+        && data.lineNotified is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'fullName', 'phone', 'email', 'lineUserId',
+          'tier', 'totalVisits', 'totalSpent', 'lastVisitDate', 'notes',
+          'consentPdpa', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'fullName', 'phone', 'email', 'lineUserId',
+          'tier', 'totalVisits', 'totalSpent', 'lastVisitDate', 'notes',
+          'consentPdpa', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 24 && data.phone.matches('^[0-9+\\-\\s()]{8,24}$')
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.lineUserId is string && data.lineUserId.size() <= 100
+        && data.tier in ['standard', 'vip', 'corporate']
+        && (data.totalVisits is int || data.totalVisits is float) && data.totalVisits >= 0 && data.totalVisits <= 100000
+        && (data.totalSpent is int || data.totalSpent is float) && data.totalSpent >= 0 && data.totalSpent <= 100000000
+        && data.lastVisitDate is string && data.lastVisitDate.size() <= 20
+        && data.notes is string && data.notes.size() <= 500
+        && data.consentPdpa is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLineNotification(data) {
+      return data.keys().hasAll([
+          'bookingId', 'queueCode', 'recipientType', 'eventType',
+          'messagePreview', 'deliveryStatus', 'createdByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingId', 'queueCode', 'recipientType', 'eventType',
+          'messagePreview', 'deliveryStatus', 'createdByUid', 'createdAt'
+        ])
+        && data.bookingId is string && data.bookingId.size() <= 128
+        && data.queueCode is string && data.queueCode.size() <= 24
+        && data.recipientType in ['admin', 'customer']
+        && data.eventType in [
+          'booking_created', 'booking_confirmed', 'booking_near_queue',
+          'booking_in_service', 'booking_completed', 'booking_cancelled',
+          'daily_summary', 'test_ping'
+        ]
+        && data.messagePreview is string && data.messagePreview.size() >= 1 && data.messagePreview.size() <= 1000
+        && data.deliveryStatus in ['sent', 'preview_only', 'failed']
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotificationSettings(data) {
+      return data.keys().hasAll([
+          'notifyOnNewBooking', 'notifyOnConfirmed', 'notifyOnCancelled',
+          'notifyDailySummary', 'dailySummaryTime', 'includePriceInAlert',
+          'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'notifyOnNewBooking', 'notifyOnConfirmed', 'notifyOnCancelled',
+          'notifyDailySummary', 'dailySummaryTime', 'includePriceInAlert',
+          'updatedByUid', 'updatedAt'
+        ])
+        && data.notifyOnNewBooking is bool
+        && data.notifyOnConfirmed is bool
+        && data.notifyOnCancelled is bool
+        && data.notifyDailySummary is bool
+        && data.dailySummaryTime is string && data.dailySummaryTime.size() == 5 && data.dailySummaryTime.matches('^\\d{2}:\\d{2}$')
+        && data.includePriceInAlert is bool
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSecurityAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetResource', 'status', 'detail', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetResource', 'status', 'detail', 'createdAt'])
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && data.actorEmail is string && data.actorEmail.size() >= 1 && data.actorEmail.size() <= 160
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.targetResource is string && data.targetResource.size() >= 1 && data.targetResource.size() <= 160
+        && data.status in ['success', 'blocked']
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'grantedBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role in ['admin', 'staff']
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDailyAnalytics(data) {
+      return data.keys().hasAll(['date', 'totalBookings', 'completedCount', 'cancelledCount', 'revenue', 'uniqueCustomers', 'peakHour', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'totalBookings', 'completedCount', 'cancelledCount', 'revenue', 'uniqueCustomers', 'peakHour', 'updatedAt'])
+        && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (data.totalBookings is int || data.totalBookings is float) && data.totalBookings >= 0 && data.totalBookings <= 100000
+        && (data.completedCount is int || data.completedCount is float) && data.completedCount >= 0 && data.completedCount <= 100000
+        && (data.cancelledCount is int || data.cancelledCount is float) && data.cancelledCount >= 0 && data.cancelledCount <= 100000
+        && (data.revenue is int || data.revenue is float) && data.revenue >= 0 && data.revenue <= 100000000
+        && (data.uniqueCustomers is int || data.uniqueCustomers is float) && data.uniqueCustomers >= 0 && data.uniqueCustomers <= 100000
+        && data.peakHour is string && data.peakHour.size() == 5 && data.peakHour.matches('^\\d{2}:\\d{2}$')
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Blocks
+    // -------------------------------------------------------------------------
+
+    // Connection probe document (no PII)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Service catalog (no PII, public read, admin write)
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(serviceId)
+        && isValidService(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    // Zero-PII Slot Availability Counters
+    match /slot_availability/{slotId} {
+      allow get: if isValidId(slotId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(slotId)
+        && isValidSlotAvailability(incoming())
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/services/$(incoming().serviceId))
+        && (isAdmin() || incoming().bookedCount == 1);
+      allow update: if isVerifiedUser()
+        && isValidId(slotId)
+        && isValidSlotAvailability(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().serviceId == existing().serviceId
+        && incoming().date == existing().date
+        && incoming().timeSlot == existing().timeSlot
+        && (
+          isAdmin() || (
+            incoming().capacity == existing().capacity &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'updatedAt']) &&
+            (incoming().bookedCount == existing().bookedCount + 1 || incoming().bookedCount == existing().bookedCount - 1)
+          )
+        );
+      allow delete: if isAdmin() && isValidId(slotId);
+    }
+
+    // Queue Bookings (Owner or Admin only)
+    match /bookings/{bookingId} {
+      allow get: if isVerifiedUser() && isValidId(bookingId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/services/$(incoming().serviceId))
+        && (
+          isAdmin() || (
+            incoming().userId == request.auth.uid &&
+            incoming().status == 'pending' &&
+            incoming().lineNotified == false
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().userId == existing().userId
+        && incoming().customerId == existing().customerId
+        && incoming().serviceId == existing().serviceId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            existing().status in ['pending', 'confirmed'] &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // Customer CRM Profiles (PII isolated to owner or admin)
+    match /customers/{customerId} {
+      allow get: if isVerifiedUser() && isValidId(customerId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            customerId == request.auth.uid &&
+            incoming().ownerUid == request.auth.uid &&
+            incoming().tier == 'standard' &&
+            incoming().totalVisits == 0 &&
+            incoming().totalSpent == 0
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(customerId)
+        && isValidCustomer(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'lineUserId', 'consentPdpa', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(customerId);
+    }
+
+    // LINE Notification Audit History (Immutable)
+    match /line_notifications/{logId} {
+      allow get: if isVerifiedUser() && isValidId(logId) && (isAdmin() || existing().createdByUid == request.auth.uid);
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.createdByUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidLineNotification(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Non-secret LINE Notification Settings (Admin only)
+    match /notification_settings/{settingId} {
+      allow get: if isAdmin() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && isValidNotificationSettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Security Audit Logs (Immutable, Admin read)
+    match /security_audit_logs/{auditId} {
+      allow get: if isAdmin() && isValidId(auditId);
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(auditId)
+        && isValidSecurityAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Admin Users Directory
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (isAdmin() || uid == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Historical Daily Analytics (Admin only)
+    match /daily_analytics/{dateKey} {
+      allow get: if isAdmin() && isValidId(dateKey);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(dateKey)
+        && isValidDailyAnalytics(incoming())
+        && incoming().date == dateKey
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(dateKey);
+    }
+  }
+}

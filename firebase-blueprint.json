@@ -1,0 +1,196 @@
+{
+  "entities": {
+    "Service": {
+      "title": "Service",
+      "description": "A bookable service offered by the studio/clinic.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "durationMin": { "type": "number" },
+        "price": { "type": "number" },
+        "description": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "dailyCapacityPerSlot": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "durationMin", "price", "description", "imageUrl", "active", "dailyCapacityPerSlot", "createdAt", "updatedAt"]
+    },
+    "SlotAvailability": {
+      "title": "SlotAvailability",
+      "description": "Zero-PII occupancy counter for a specific service, date, and time slot.",
+      "type": "object",
+      "properties": {
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "timeSlot": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "bookedCount": { "type": "number" },
+        "capacity": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serviceId", "date", "timeSlot", "bookedCount", "capacity", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer queue reservation with status tracking and LINE notification state.",
+      "type": "object",
+      "properties": {
+        "queueCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerPhone": { "type": "string", "minLength": 8, "maxLength": 24, "pattern": "^[0-9+\\-\\s()]{8,24}$" },
+        "customerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "lineUserId": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "servicePrice": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "bookingDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "timeSlot": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "in_service", "completed", "cancelled"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "lineNotified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["queueCode", "userId", "customerId", "customerName", "customerPhone", "customerEmail", "lineUserId", "serviceId", "serviceName", "servicePrice", "durationMin", "bookingDate", "timeSlot", "status", "notes", "lineNotified", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Protected customer CRM profile containing PII isolated to owner and admins.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 24, "pattern": "^[0-9+\\-\\s()]{8,24}$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "lineUserId": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "tier": { "type": "string", "enum": ["standard", "vip", "corporate"] },
+        "totalVisits": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "lastVisitDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "consentPdpa": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "fullName", "phone", "email", "lineUserId", "tier", "totalVisits", "totalSpent", "lastVisitDate", "notes", "consentPdpa", "createdAt", "updatedAt"]
+    },
+    "LineNotification": {
+      "title": "LineNotification",
+      "description": "Immutable dispatch log of LINE notifications.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "queueCode": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "recipientType": { "type": "string", "enum": ["admin", "customer"] },
+        "eventType": { "type": "string", "enum": ["booking_created", "booking_confirmed", "booking_near_queue", "booking_in_service", "booking_completed", "booking_cancelled", "daily_summary", "test_ping"] },
+        "messagePreview": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "deliveryStatus": { "type": "string", "enum": ["sent", "preview_only", "failed"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "queueCode", "recipientType", "eventType", "messagePreview", "deliveryStatus", "createdByUid", "createdAt"]
+    },
+    "NotificationSettings": {
+      "title": "NotificationSettings",
+      "description": "Non-secret LINE notification workflow rules.",
+      "type": "object",
+      "properties": {
+        "notifyOnNewBooking": { "type": "boolean" },
+        "notifyOnConfirmed": { "type": "boolean" },
+        "notifyOnCancelled": { "type": "boolean" },
+        "notifyDailySummary": { "type": "boolean" },
+        "dailySummaryTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "includePriceInAlert": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifyOnNewBooking", "notifyOnConfirmed", "notifyOnCancelled", "notifyDailySummary", "dailySummaryTime", "includePriceInAlert", "updatedByUid", "updatedAt"]
+    },
+    "SecurityAuditLog": {
+      "title": "SecurityAuditLog",
+      "description": "Immutable security and access audit trail.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetResource": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["success", "blocked"] },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetResource", "status", "detail", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized staff administrator directory.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "staff"] },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "grantedBy", "createdAt"]
+    },
+    "DailyAnalytics": {
+      "title": "DailyAnalytics",
+      "description": "Historical daily summary statistics for analytics charts.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "totalBookings": { "type": "number" },
+        "completedCount": { "type": "number" },
+        "cancelledCount": { "type": "number" },
+        "revenue": { "type": "number" },
+        "uniqueCustomers": { "type": "number" },
+        "peakHour": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "totalBookings", "completedCount", "cancelledCount", "revenue", "uniqueCustomers", "peakHour", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Public service catalog managed by admins."
+    },
+    "/slot_availability/{slotId}": {
+      "schema": { "$ref": "#/entities/SlotAvailability" },
+      "description": "Zero-PII time slot booking counts."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Customer bookings isolated to owner or admin."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer CRM profiles with PII isolated to owner or admin."
+    },
+    "/line_notifications/{logId}": {
+      "schema": { "$ref": "#/entities/LineNotification" },
+      "description": "Immutable LINE notification dispatch history."
+    },
+    "/notification_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/NotificationSettings" },
+      "description": "LINE notification workflow toggles (non-secret)."
+    },
+    "/security_audit_logs/{auditId}": {
+      "schema": { "$ref": "#/entities/SecurityAuditLog" },
+      "description": "Immutable security event audit log."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin/staff users."
+    },
+    "/daily_analytics/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyAnalytics" },
+      "description": "Historical daily booking aggregates."
+    }
+  }
+}
